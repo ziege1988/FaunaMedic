@@ -3,10 +3,10 @@
  *   Offline wird die zuletzt gespeicherte Version genutzt.
  * - Empfängt Push-Mitteilungen (Erinnerungen) und öffnet beim Antippen die passende Pflanze.
  */
-const CACHE_VERSION = 'floramedici-v2.3.0';
+const CACHE_VERSION = 'floramedici-v2.4.0';
 const SHELL = [
   './', 'index.html', 'styles.css', 'manifest.webmanifest',
-  'js/main.js', 'js/util.js', 'js/db.js', 'js/ai.js', 'js/reminders.js',
+  'js/main.js', 'js/util.js', 'js/db.js', 'js/ai.js', 'js/reminders.js', 'js/viewer.js',
   'icons/logo.svg', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png',
 ];
 

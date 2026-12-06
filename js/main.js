@@ -9,13 +9,14 @@ import {
   today, addDays, fmtDate, relDay, daysUntil, fmtTimestamp,
 } from './util.js';
 import { db } from './db.js';
+import { openViewer, openCompare } from './viewer.js';
 import { getSettings, diagnose, followUp, askQuestion, friendlyError, testConnection, errorLog, onAiStatus } from './ai.js';
 import {
   buildPlan, addQuestionTasks, dueItems, updateBadge, pushSettings, setupPush, sendTest, disablePush,
   syncReminders, scheduleSync, isStandalone, pushSupported, repeatLabel, occursOn, isDoneOn, isActive, nextOccurrence,
 } from './reminders.js';
 
-const APP_VERSION = '2.3.0';
+const APP_VERSION = '2.4.0';
 const MAX_PHOTOS = 3;
 const LOCATIONS = ['Wohnung', 'Balkon / Terrasse', 'Garten', 'Gewächshaus'];
 const STATUS_LABEL = { gesund: 'Gesund', natuerlich: 'Natürlicher Vorgang', leicht: 'Leichte Probleme', mittel: 'Braucht Hilfe', stark: 'Dringend handeln' };
@@ -107,6 +108,46 @@ function nextInfo(p) {
   const c = p.plan?.checkup;
   if (c && !c.done) return { text: `Kontrolle ${relDay(c.date)}`, cls: 'ok' };
   return null;
+}
+
+const fmtDateTime = (t) => new Date(t).toLocaleString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+const KIND_LABEL = { erstbefund: 'Erstbefund', kontrolle: 'Kontrolle', nachgereicht: 'Nachgereichtes Foto', sprechstunde: 'Sprechstunde' };
+
+/** Alle Fotos einer Pflanze chronologisch mit Datum und Befund (für Akte, Vollbild und Vergleich). */
+function photoAkte(p) {
+  const entries = [];
+  for (const vi of p.visits) {
+    const dates = vi.imageDates || vi.images.map(() => vi.date);
+    const main = []; const extra = [];
+    vi.images.forEach((src, i) => ((dates[i] || vi.date) - vi.date > 60000 ? extra : main).push({ src, t: dates[i] || vi.date }));
+    entries.push({ t: vi.date, kind: vi.kind, visit: vi, photos: main });
+    if (extra.length) entries.push({ t: extra[0].t, kind: 'nachgereicht', visit: vi, photos: extra });
+  }
+  for (const m of p.chat) {
+    if (m.who === 'me' && m.images?.length) entries.push({ t: m.date, kind: 'sprechstunde', note: m.text, photos: m.images.map((src) => ({ src, t: m.date })) });
+  }
+  entries.sort((a, b) => a.t - b.t);
+  const items = [];
+  for (const e of entries) {
+    const r = e.visit?.result;
+    const tr = r ? TREND[r.verlauf?.trend] : null;
+    for (const ph of e.photos) {
+      ph.idx = items.length;
+      items.push({
+        src: ph.src, t: ph.t,
+        title: `${KIND_LABEL[e.kind]} · ${fmtDateTime(ph.t)}`,
+        badge: r ? { text: STATUS_LABEL[r.zustand.status] || 'Befund', cls: statusClass(r.zustand.status) } : null,
+        lines: r ? [
+          `Befund: ${r.zustand.titel || STATUS_LABEL[r.zustand.status]} (Sicherheit ${r.zustand.sicherheit} %)`,
+          tr ? `Verlauf: ${tr[0]}` : '',
+          e.kind === 'nachgereicht' ? 'Nachgereicht zur Untersuchung – Befund nach erneuter Prüfung' : '',
+        ] : [`Frage: ${e.note || ''}`.slice(0, 160)],
+        link: e.visit ? `visit/${p.id}/${e.visit.id}` : `ask/${p.id}`,
+        visitId: e.visit?.id,
+      });
+    }
+  }
+  return { entries, items };
 }
 
 /* ------------------------------------------------------------------ *
@@ -353,6 +394,7 @@ async function renderPlant(v, id) {
       ${t.details && !doneNow ? `<br><span class="sub">${esc(t.details)}</span>` : ''}</span></label>`;
   };
   const lastQ = [...p.chat].reverse().find((m) => m.who === 'me');
+  const akte = photoAkte(p);
   const ps = pushSettings();
 
   v.innerHTML = `
@@ -405,16 +447,25 @@ async function renderPlant(v, id) {
       <div style="margin-top:12px"><button class="btn secondary" id="ask">${ICON.chat}${p.chat.length ? 'Gespräch fortsetzen' : 'Frage stellen'}</button></div>
     </div>
 
-    <div class="card">
-      <div class="card-head">${ICON.stetho}<h3>Krankengeschichte</h3></div>
-      ${[...p.visits].reverse().map((vi) => {
-        const t = TREND[vi.result.verlauf?.trend];
-        return `<button class="visit-row" data-visit="${vi.id}">
-          <img src="${vi.images[0]}" alt="">
-          <span style="flex:1;min-width:0"><b>${vi.kind === 'kontrolle' ? 'Kontrolle' : 'Erstbefund'}</b> · ${fmtTimestamp(vi.date)}<br>
-          <span class="sub">${esc(vi.result.zustand.titel || STATUS_LABEL[vi.result.zustand.status])}</span>
-          ${t ? `<span class="badge ${t[1]}">${t[0]}</span>` : ''}</span>${ICON.chevron}</button>`;
-      }).join('')}
+    <div class="card" id="akte">
+      <div class="card-head">${ICON.stetho}<h3>Krankengeschichte &amp; Fotoakte</h3></div>
+      <p class="small muted">${akte.items.length} Foto${akte.items.length === 1 ? '' : 's'} · Tippe ein Foto an, um es groß zu sehen.</p>
+      ${akte.items.length > 1 ? `<button class="btn small ghost" id="cmp-toggle" style="margin-top:10px">${ICON.image}Zwei Fotos vergleichen</button>
+      <p class="small cmp-hint" id="cmp-hint" hidden>Tippe zwei Fotos an, die du vergleichen möchtest.</p>` : ''}
+      <div class="akte">
+        ${[...akte.entries].reverse().map((e) => {
+          const r = e.visit?.result;
+          const tr = r ? TREND[r.verlauf?.trend] : null;
+          return `<div class="akte-entry ${e.kind}">
+            <div class="akte-head"><b>${KIND_LABEL[e.kind]}</b> · ${fmtDateTime(e.t)}</div>
+            ${r && e.kind !== 'nachgereicht' ? `<div class="akte-befund">${badge(r.zustand.status)}${tr ? ` <span class="badge ${tr[1]}">${tr[0]}</span>` : ''}
+              <div class="sub">${esc(r.zustand.titel || STATUS_LABEL[r.zustand.status])} · Sicherheit ${r.zustand.sicherheit} %</div></div>` : ''}
+            ${e.kind === 'sprechstunde' ? `<div class="sub">„${esc((e.note || '').slice(0, 90))}${(e.note || '').length > 90 ? '…' : ''}“</div>` : ''}
+            <div class="akte-grid">${e.photos.map((ph) => `<button class="akte-ph" data-idx="${ph.idx}" aria-label="Foto vom ${fmtDateTime(ph.t)} vergrößern"><img src="${ph.src}" alt="" loading="lazy"><span class="sel-num"></span></button>`).join('')}</div>
+            ${e.visit && e.kind !== 'nachgereicht' ? `<button class="link-btn" data-visit="${e.visit.id}">Befund ansehen ${ICON.chevron}</button>` : ''}
+          </div>`;
+        }).join('')}
+      </div>
     </div>
 
     <button class="btn ghost" id="delete" style="margin-top:4px">${ICON.trash}Pflanze aus der Praxis entfernen</button>`;
@@ -423,6 +474,23 @@ async function renderPlant(v, id) {
   $('#ask').addEventListener('click', () => nav(`ask/${p.id}`));
   $$('[data-q]', v).forEach((b) => b.addEventListener('click', () => { state.askDraft = { text: b.dataset.q, images: [] }; nav(`ask/${p.id}`); }));
   $$('[data-visit]', v).forEach((b) => b.addEventListener('click', () => nav(`visit/${p.id}/${b.dataset.visit}`)));
+  let cmp = null; // null = normal, [] = Auswahl für Vergleich
+  const resetCmp = () => { cmp = null; $$('.akte-ph', v).forEach((x) => x.classList.remove('selected')); $('#cmp-hint')?.setAttribute('hidden', ''); $('#cmp-toggle')?.classList.remove('active'); };
+  $('#cmp-toggle')?.addEventListener('click', () => {
+    if (cmp) return resetCmp();
+    cmp = [];
+    $('#cmp-hint').removeAttribute('hidden');
+    $('#cmp-toggle').classList.add('active');
+  });
+  $$('.akte-ph', v).forEach((b) => b.addEventListener('click', () => {
+    const idx = +b.dataset.idx;
+    if (!cmp) return openViewer(akte.items, idx, (link) => nav(link));
+    if (cmp.includes(idx)) { cmp = cmp.filter((x) => x !== idx); b.classList.remove('selected'); return; }
+    cmp.push(idx);
+    b.classList.add('selected');
+    b.querySelector('.sel-num').textContent = cmp.length;
+    if (cmp.length === 2) { const [x, y] = cmp; resetCmp(); openCompare(akte.items[x], akte.items[y]); }
+  }));
   $$('[data-task]', v).forEach((cb) => cb.addEventListener('change', async () => {
     const fresh = await db.getPlant(p.id);
     const t = fresh.plan.tasks.find((x) => x.id === cb.dataset.task);
@@ -479,9 +547,10 @@ async function renderVisit(v, plantId, visitId) {
 
     <div class="card">
       <div class="result-head">
-        <img src="${visit.images[0]}" alt="">
+        <img src="${visit.images[0]}" alt="" class="zoomable" data-vimg="0">
         <div><h2>${esc(r.pflanze.name)}</h2>${r.pflanze.botanisch ? `<div class="sci">${esc(r.pflanze.botanisch)}</div>` : ''}${badge(st)}</div>
       </div>
+      ${visit.images.length > 1 ? `<div class="visit-thumbs">${visit.images.map((src, i) => `<button class="akte-ph" data-vimg="${i}"><img src="${src}" alt=""></button>`).join('')}</div>` : ''}
       ${meter('Sicherheit Pflanze', r.pflanze.sicherheit)}
       ${meter('Sicherheit Diagnose', r.zustand.sicherheit)}
       ${r.pflanze.alternativen.length ? `<p class="small muted" style="margin-top:10px">Könnte auch sein: ${r.pflanze.alternativen.map((a) => `${esc(a.name)} (${a.sicherheit} %)`).join(', ')}</p>` : ''}
@@ -495,8 +564,8 @@ async function renderVisit(v, plantId, visitId) {
       <div class="speech">${paras(r.verlauf.text)}</div>
       ${visit.kind === 'kontrolle' && p.visits.length > 1 ? (() => {
         const prev = p.visits[p.visits.findIndex((x) => x.id === visit.id) - 1];
-        return prev ? `<div class="compare"><figure><img src="${prev.images[0]}" alt=""><figcaption>Vorher · ${new Date(prev.date).toLocaleDateString('de-DE')}</figcaption></figure>
-          <figure><img src="${visit.images[0]}" alt=""><figcaption>Jetzt</figcaption></figure></div>` : '';
+        return prev ? `<button class="compare" id="cmp-prev" data-prev="${prev.id}"><figure><img src="${prev.images[0]}" alt=""><figcaption>Vorher · ${new Date(prev.date).toLocaleDateString('de-DE')}</figcaption></figure>
+          <figure><img src="${visit.images[0]}" alt=""><figcaption>Jetzt</figcaption></figure></button><p class="small muted" style="text-align:center;margin-top:4px">Antippen für Vergleich im Vollbild</p>` : '';
       })() : ''}</div>` : ''}
 
     ${r.einleitung || r.pflege_text ? `
@@ -566,6 +635,18 @@ async function renderVisit(v, plantId, visitId) {
     <p class="disclaimer">KI-Einschätzung ohne Gewähr${store.get('fm.lastModel') ? ` · Modell: ${esc(store.get('fm.lastModel'))}` : ''}</p>`;
 
   $('#to-plant')?.addEventListener('click', () => nav(`plant/${p.id}`));
+  const akte = photoAkte(p);
+  const visitItems = akte.items.filter((it) => it.visitId === visit.id);
+  $$('[data-vimg]', v).forEach((el) => el.addEventListener('click', () => {
+    const src = visit.images[+el.dataset.vimg];
+    openViewer(visitItems, Math.max(0, visitItems.findIndex((it) => it.src === src)), (link) => nav(link));
+  }));
+  $('#cmp-prev')?.addEventListener('click', (e) => {
+    const prev = p.visits.find((x) => x.id === e.currentTarget.dataset.prev);
+    const a = akte.items.find((it) => it.visitId === prev.id && it.src === prev.images[0]);
+    const b = akte.items.find((it) => it.visitId === visit.id && it.src === visit.images[0]);
+    if (a && b) openCompare(a, b);
+  });
 
   const extra = [];
   const drawExtra = () => { const el = $('#extra-photos'); if (el) { el.innerHTML = thumbs(extra); bindThumbs(el, extra, drawExtra); } };
@@ -599,6 +680,7 @@ async function sendVisitFollowUp(plantId, visitId, text, images, btn) {
     visit.thread.push({ who: 'ai', text: result.antwort || 'Ich habe meine Einschätzung mit deinen Angaben aktualisiert.' });
     visit.turns = turns;
     visit.result = result;
+    visit.imageDates = [...(visit.imageDates || visit.images.map(() => visit.date)), ...images.map(() => Date.now())];
     visit.images = [...visit.images, ...images];
     if (p.visits[p.visits.length - 1].id === visit.id) {
       const wasPlan = p.plan?.visitId === visit.id;

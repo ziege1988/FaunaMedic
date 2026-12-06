@@ -332,3 +332,50 @@ details summary { cursor: pointer; padding: 4px 0; }
 .tab-count { position: absolute; top: 0; right: 14px; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 999px; background: #D98E80; color: #fff; font-size: .68rem; font-weight: 700; display: grid; place-items: center; }
 .flash { animation: flash 1.6s ease-out; }
 @keyframes flash { 0%, 30% { box-shadow: 0 0 0 3px var(--mint-500); } 100% { box-shadow: var(--shadow); } }
+
+/* Fotoakte */
+.akte { margin-top: 12px; position: relative; }
+.akte-entry { position: relative; padding: 0 0 16px 20px; border-left: 2px solid var(--mint-200); margin-left: 6px; }
+.akte-entry::before { content: ''; position: absolute; left: -7px; top: 3px; width: 12px; height: 12px; border-radius: 50%; background: var(--mint-500); border: 2px solid #fff; }
+.akte-entry.nachgereicht::before, .akte-entry.sprechstunde::before { background: var(--grey-300); }
+.akte-entry:last-child { border-left-color: transparent; padding-bottom: 0; }
+.akte-head { font-size: .9rem; color: var(--grey-700); }
+.akte-head b { color: var(--green-800); }
+.akte-befund { margin-top: 4px; }
+.akte-befund .sub, .akte-entry > .sub { color: var(--grey-700); font-size: .85rem; margin-top: 2px; }
+.akte-grid, .visit-thumbs { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-top: 8px; }
+.visit-thumbs { margin-top: 12px; }
+.akte-ph { position: relative; border: 0; padding: 0; background: var(--grey-100); border-radius: 10px; overflow: hidden; aspect-ratio: 1; cursor: zoom-in; }
+.akte-ph img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.akte-ph .sel-num { display: none; }
+.akte-ph.selected { outline: 3px solid var(--green-600); outline-offset: -3px; }
+.akte-ph.selected .sel-num { display: grid; position: absolute; top: 4px; right: 4px; width: 22px; height: 22px; border-radius: 50%; background: var(--green-600); color: #fff; font-size: .75rem; font-weight: 700; place-items: center; }
+.link-btn { border: 0; background: none; color: var(--green-600); font-weight: 600; font-size: .88rem; padding: 6px 0 0; display: inline-flex; align-items: center; gap: 2px; }
+.link-btn svg { width: 16px; height: 16px; }
+#cmp-toggle.active { background: var(--mint-100); }
+.cmp-hint { margin-top: 8px; color: var(--green-800); background: var(--mint-50); padding: 8px 12px; border-radius: 10px; }
+.zoomable { cursor: zoom-in; }
+button.compare { border: 0; background: none; padding: 0; width: 100%; color: inherit; cursor: zoom-in; }
+
+/* Vollbild-Betrachter */
+body.no-scroll { overflow: hidden; }
+.viewer { position: fixed; inset: 0; z-index: 100; background: #0f1410; color: #fff; display: flex; flex-direction: column; }
+.v-top { display: flex; align-items: center; justify-content: space-between; padding: calc(10px + var(--safe-top)) 14px 6px; }
+.v-count { font-size: .9rem; color: #cfd8cf; }
+.v-btn { width: 42px; height: 42px; border-radius: 50%; border: 0; background: rgba(255,255,255,.12); color: #fff; display: grid; place-items: center; }
+.v-stage { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; overflow: hidden; }
+.v-img { max-width: 100%; max-height: 100%; object-fit: contain; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-user-drag: none; transform-origin: center; }
+.v-nav { position: absolute; top: 50%; transform: translateY(-50%); }
+.v-prev { left: 10px; } .v-next { right: 10px; }
+.v-cap { padding: 12px 16px calc(14px + var(--safe-bottom)); background: rgba(0,0,0,.35); }
+.v-title { font-weight: 700; }
+.v-title .badge { vertical-align: 1px; margin-left: 4px; }
+.v-line { font-size: .88rem; color: #dfe7df; margin-top: 3px; }
+.v-hint { font-size: .72rem; color: #9aa59b; margin-top: 8px; }
+.v-link { margin-top: 10px; }
+.v-compare { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 4px; }
+.v-pane { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.v-pane .v-cap { padding: 6px 14px 8px; }
+.v-pane:last-child .v-cap { padding-bottom: calc(8px + var(--safe-bottom)); }
+.small-cap .v-title { font-size: .85rem; } .small-cap .v-line { font-size: .78rem; }
+.v-tag { display: inline-block; font-size: .7rem; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; background: var(--mint-500); color: #fff; padding: 2px 8px; border-radius: 999px; margin-bottom: 4px; }
