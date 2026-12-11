@@ -379,3 +379,8 @@ body.no-scroll { overflow: hidden; }
 .v-pane:last-child .v-cap { padding-bottom: calc(8px + var(--safe-bottom)); }
 .small-cap .v-title { font-size: .85rem; } .small-cap .v-line { font-size: .78rem; }
 .v-tag { display: inline-block; font-size: .7rem; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; background: var(--mint-500); color: #fff; padding: 2px 8px; border-radius: 999px; margin-bottom: 4px; }
+
+.pushlog summary { cursor: pointer; }
+.pushlog-list { list-style: none; margin: 0; padding: 0; }
+.pushlog-list li { padding: 6px 0; border-top: 1px solid var(--grey-100); }
+.pushlog-list li:first-child { border-top: 0; }

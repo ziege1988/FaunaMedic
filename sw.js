@@ -3,7 +3,7 @@
  *   Offline wird die zuletzt gespeicherte Version genutzt.
  * - Empfängt Push-Mitteilungen (Erinnerungen) und öffnet beim Antippen die passende Pflanze.
  */
-const CACHE_VERSION = 'floramedici-v2.4.0';
+const CACHE_VERSION = 'floramedici-v2.4.1';
 const SHELL = [
   './', 'index.html', 'styles.css', 'manifest.webmanifest',
   'js/main.js', 'js/util.js', 'js/db.js', 'js/ai.js', 'js/reminders.js', 'js/viewer.js',
@@ -45,17 +45,34 @@ self.addEventListener('push', (event) => {
   let data = {};
   try { data = event.data ? event.data.json() : {}; } catch { data = { body: event.data && event.data.text() }; }
   const title = data.title || 'Flora Medici';
-  event.waitUntil(Promise.all([
-    self.registration.showNotification(title, {
-      body: data.body || 'Deine Pflanzen warten auf dich 🌿',
-      icon: 'icons/icon-192.png',
-      badge: 'icons/icon-192.png',
-      tag: data.tag || data.id || undefined,
-      data: { url: data.url || './' },
-    }),
-    self.navigator.setAppBadge ? self.navigator.setAppBadge().catch(() => {}) : Promise.resolve(),
-  ]));
+  const body = data.body || 'Deine Pflanzen warten auf dich 🌿';
+  event.waitUntil((async () => {
+    let status = 'angezeigt';
+    try {
+      await self.registration.showNotification(title, {
+        body, icon: 'icons/icon-192.png', badge: 'icons/icon-192.png',
+        tag: data.tag || data.id || undefined, data: { url: data.url || './' },
+      });
+    } catch (e) {
+      // Fallback: so einfach wie möglich anzeigen (iOS beendet sonst das Abo nach stillen Pushes)
+      status = `einfach angezeigt (${e && e.message})`;
+      try { await self.registration.showNotification(title, { body, data: { url: data.url || './' } }); } catch (e2) { status = `Fehler: ${e2 && e2.message}`; }
+    }
+    try { if (self.navigator.setAppBadge) await self.navigator.setAppBadge(); } catch { /* egal */ }
+    await logPush({ t: Date.now(), title, body, status });
+  })());
 });
+
+/* Empfangsprotokoll: zeigt in den Einstellungen, welche Mitteilungen das Gerät wirklich erreicht haben */
+async function logPush(entry) {
+  try {
+    const c = await caches.open('fm-pushlog');
+    const old = await c.match('log');
+    const list = old ? await old.json() : [];
+    list.unshift(entry);
+    await c.put('log', new Response(JSON.stringify(list.slice(0, 30)), { headers: { 'Content-Type': 'application/json' } }));
+  } catch { /* egal */ }
+}
 
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();

@@ -16,7 +16,7 @@ import {
   syncReminders, scheduleSync, isStandalone, pushSupported, repeatLabel, occursOn, isDoneOn, isActive, nextOccurrence,
 } from './reminders.js';
 
-const APP_VERSION = '2.4.0';
+const APP_VERSION = '2.4.1';
 const MAX_PHOTOS = 3;
 const LOCATIONS = ['Wohnung', 'Balkon / Terrasse', 'Garten', 'Gewächshaus'];
 const STATUS_LABEL = { gesund: 'Gesund', natuerlich: 'Natürlicher Vorgang', leicht: 'Leichte Probleme', mittel: 'Braucht Hilfe', stark: 'Dringend handeln' };
@@ -853,6 +853,8 @@ function renderSettings(v) {
       <button class="btn" id="push-setup" style="margin-top:14px">${ICON.bell}${ps.enabled ? 'Einstellungen übernehmen' : 'Mitteilungen einrichten'}</button>
       <p class="small muted" id="push-step" style="margin-top:8px;min-height:1.2em"></p>
       ${ps.enabled ? `<div class="btn-row"><button class="btn secondary small" id="push-test">Test senden</button><button class="btn ghost small" id="push-off">Ausschalten</button></div>` : ''}
+      <details class="pushlog" id="pushlog-box" style="margin-top:12px"><summary class="small"><b>Auf diesem iPhone empfangen</b> <span id="pushlog-sum" class="muted"></span></summary>
+        <div id="pushlog" class="small muted" style="margin-top:6px">Wird geladen …</div></details>
       <button class="btn ghost" id="push-help" style="margin-top:10px">${ICON.question}Anleitung Mitteilungen</button>
     </div>
 
@@ -918,6 +920,16 @@ function renderSettings(v) {
     setBusy(e.currentTarget, false);
   });
   $('#push-off')?.addEventListener('click', () => { if (confirm('Erinnerungen wirklich ausschalten?')) { disablePush(); render(); } });
+  (async () => {
+    let list = [];
+    try { const r = await (await caches.open('fm-pushlog')).match('log'); list = r ? await r.json() : []; } catch { /* egal */ }
+    const el = $('#pushlog'); const sum = $('#pushlog-sum');
+    if (!el) return;
+    if (sum) sum.textContent = list.length ? `· zuletzt ${new Date(list[0].t).toLocaleString('de-DE', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}` : '· noch keine';
+    el.innerHTML = list.length
+      ? `<ul class="pushlog-list">${list.slice(0, 15).map((x) => `<li><b>${new Date(x.t).toLocaleString('de-DE', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}</b> · ${esc(x.title)}<br>${esc(x.body)}${x.status && x.status !== 'angezeigt' ? `<br><span style="color:var(--bad-ink)">${esc(x.status)}</span>` : ''}</li>`).join('')}</ul>`
+      : 'Seit diesem Update ist noch keine Mitteilung auf diesem Gerät angekommen. Tippe auf „Test senden“, um es zu prüfen.';
+  })();
   $('#log-copy')?.addEventListener('click', async () => {
     try { await navigator.clipboard.writeText($('#log-text').textContent); toast('Kopiert'); } catch { toast('Bitte Text markieren und kopieren'); }
   });
