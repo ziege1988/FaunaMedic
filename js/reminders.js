@@ -213,7 +213,7 @@ async function setupPushInner({ token, time }, plants, onStep) {
   }
   if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: unb64url(s.vapidPublic) });
 
-  savePush({ enabled: true, endpoint: sub.endpoint, lastHash: '' });
+  savePush({ enabled: true, broken: false, endpoint: sub.endpoint, lastHash: '' });
 
   onStep('Erinnerungen übertragen …');
   await syncReminders(plants, { force: true });
@@ -275,18 +275,36 @@ export function buildReminders(plants, time) {
 
 const hash = (s) => { let h = 0; for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) | 0; return String(h); };
 
+/** Holt das Mitteilungs-Abo des Geräts. Fehlt es (z. B. kurz nach einem App-Update),
+ *  wird es mit der bereits erteilten Erlaubnis automatisch neu angelegt. */
+export async function ensureSubscription() {
+  const s = pushSettings();
+  if (!pushSupported()) return null;
+  const reg = await navigator.serviceWorker.ready;
+  let sub = await reg.pushManager.getSubscription();
+  if (!sub) {
+    // Kurz warten – direkt nach einem Update ist das Abo manchmal noch nicht wieder verfügbar
+    await new Promise((r) => setTimeout(r, 1500));
+    sub = await reg.pushManager.getSubscription();
+  }
+  if (!sub && s.vapidPublic && Notification.permission === 'granted') {
+    try { sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: unb64url(s.vapidPublic) }); } catch { /* braucht evtl. einen Fingertipp */ }
+  }
+  return sub;
+}
+
 export async function syncReminders(plants, { force = false } = {}) {
   const s = pushSettings();
   if (!s.enabled || !s.token) return false;
   try {
-    const reg = await navigator.serviceWorker.ready;
-    const sub = await reg.pushManager.getSubscription();
-    if (!sub) { savePush({ enabled: false }); return false; }
+    const sub = await ensureSubscription();
+    // Nie stillschweigend abschalten: nur als "unterbrochen" markieren, damit die App darauf hinweist
+    if (!sub) { savePush({ broken: true }); return false; }
     const payload = JSON.stringify({ v: 1, subscriptions: [sub.toJSON()], reminders: buildReminders(plants, s.time) });
     const h = hash(payload);
     if (!force && h === s.lastHash && !s.pending) return true;
     await setSecret('FM_REMINDERS', payload, s);
-    savePush({ lastHash: h, pending: false, endpoint: sub.endpoint, lastSync: Date.now() });
+    savePush({ lastHash: h, pending: false, broken: false, endpoint: sub.endpoint, lastSync: Date.now() });
     return true;
   } catch (e) {
     savePush({ pending: true });

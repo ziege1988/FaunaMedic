@@ -16,7 +16,7 @@ import {
   syncReminders, scheduleSync, isStandalone, pushSupported, repeatLabel, occursOn, isDoneOn, isActive, nextOccurrence,
 } from './reminders.js';
 
-const APP_VERSION = '2.4.1';
+const APP_VERSION = '2.4.2';
 const MAX_PHOTOS = 3;
 const LOCATIONS = ['Wohnung', 'Balkon / Terrasse', 'Garten', 'Gewächshaus'];
 const STATUS_LABEL = { gesund: 'Gesund', natuerlich: 'Natürlicher Vorgang', leicht: 'Leichte Probleme', mittel: 'Braucht Hilfe', stark: 'Dringend handeln' };
@@ -227,6 +227,12 @@ async function renderHome(v, plantId) {
     </div>
 
     <button class="btn" id="analyze" ${dd.images.length ? '' : 'disabled'}>${ICON.leaf}${plant ? 'Kontrolle starten' : 'Pflanze untersuchen'}</button>
+    ${!plant && ps.enabled && ps.broken ? `
+    <div class="card warn" style="margin-top:14px">
+      <div class="card-head">${ICON.bell}<h3>Erinnerungen unterbrochen</h3></div>
+      <p class="small">Nach einem Update muss sich dein iPhone einmal neu für Mitteilungen anmelden. Das dauert nur einen Moment.</p>
+      <div style="margin-top:10px"><button class="btn small" id="push-reconnect">Jetzt neu verbinden</button></div>
+    </div>` : ''}
     ${!plant && plants.length && !ps.enabled && pushSupported() && !store.get('fm.pushHintHidden') ? `
     <div class="card tint" style="margin-top:14px">
       <div class="card-head">${ICON.bell}<h3>Erinnerungen aufs iPhone?</h3></div>
@@ -245,6 +251,14 @@ async function renderHome(v, plantId) {
   $('#go-setup')?.addEventListener('click', () => nav('settings'));
   $('#go-push')?.addEventListener('click', () => nav('settings'));
   $('#hide-push-hint')?.addEventListener('click', () => { store.set('fm.pushHintHidden', true); render(); });
+  $('#push-reconnect')?.addEventListener('click', (e) => {
+    const btn = e.currentTarget;
+    setBusy(btn, true, 'Verbinde …');
+    // direkt aus dem Fingertipp heraus (iOS-Vorgabe)
+    setupPush({ token: ps.token, time: ps.time }, [])
+      .then(async () => { await syncReminders(await allPlants(), { force: true }); toast('Verbunden – die Test-Mitteilung kommt gleich. 🔔', 4500); render(); })
+      .catch((err) => { setBusy(btn, false); toast(err.message || 'Hat nicht geklappt', 6000); });
+  });
   $$('[data-plant]', v).forEach((li) => li.addEventListener('click', () => nav(`plant/${li.dataset.plant}/plan`)));
   $('#take-photo').addEventListener('click', () => addPhotos('camera'));
   $('#pick-photo').addEventListener('click', () => addPhotos('gallery'));
@@ -842,7 +856,7 @@ function renderSettings(v) {
 
     <div class="card">
       <div class="card-head">${ICON.bell}<h3>Erinnerungen (Mitteilungen)</h3></div>
-      <p class="small"><b>Status:</b> ${ps.enabled ? '✅ aktiv' : '⚪ nicht eingerichtet'}${ps.pending ? ' · ⚠️ Übertragung ausstehend' : ''}${ps.lastSync ? ` · zuletzt übertragen ${new Date(ps.lastSync).toLocaleString('de-DE', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}` : ''}</p>
+      <p class="small"><b>Status:</b> ${ps.enabled ? (ps.broken ? '⚠️ Verbindung unterbrochen – bitte „Einstellungen übernehmen“ tippen' : '✅ aktiv') : '⚪ nicht eingerichtet'}${ps.pending ? ' · ⚠️ Übertragung ausstehend' : ''}${ps.lastSync ? ` · zuletzt übertragen ${new Date(ps.lastSync).toLocaleString('de-DE', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}` : ''}</p>
       ${!isStandalone() ? '<p class="small" style="margin-top:8px;color:var(--warn-ink)">Mitteilungen funktionieren auf dem iPhone nur, wenn du Flora Medici über das Symbol auf dem Home-Bildschirm öffnest.</p>' : ''}
       <label class="field" style="margin-top:12px"><span>Uhrzeit der Erinnerungen</span><input type="time" id="push-time" value="${esc(ps.time)}"></label>
       <label class="field" style="margin-top:12px"><span>GitHub-Zugangsschlüssel</span>
@@ -1001,7 +1015,7 @@ function initServiceWorker() {
   });
   navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then((reg) => {
     reg.update();
-    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { reg.update(); allPlants().then(updateBadge); render(); } });
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { reg.update(); allPlants().then((ps) => { updateBadge(ps); syncReminders(ps); }); render(); } });
   }).catch(() => { /* z. B. privater Modus */ });
 }
 
@@ -1016,7 +1030,8 @@ function initServiceWorker() {
   await render();
   const plants = await allPlants();
   updateBadge(plants);
-  syncReminders(plants); // holt ausstehende Übertragungen nach (nur wenn Mitteilungen aktiv)
+  // prüft das Mitteilungs-Abo (legt es nach Updates ggf. neu an) und holt ausstehende Übertragungen nach
+  syncReminders(plants).then(() => { if (pushSettings().broken && route().name === 'home') render(); });
   try {
     if (sessionStorage.getItem('fm.updated')) { sessionStorage.removeItem('fm.updated'); toast(`Flora Medici wurde aktualisiert (v${APP_VERSION})`); }
   } catch { /* egal */ }
