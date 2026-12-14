@@ -33,15 +33,55 @@ function makeTask({ start, titel, details, every, until, source, why = '' }) {
   return { id: uid(), date: start, titel, details, why: repeat ? why : '', done: false, doneDates: [], repeat, source };
 }
 
+/* Gleiche Maßnahme erkennen, auch wenn die KI sie leicht anders formuliert
+ * ("Erdfeuchte prüfen" ≙ "Erdfeuchte mit dem Finger prüfen"). */
+const STOPWORDS = new Set(['mit', 'dem', 'der', 'die', 'das', 'und', 'den', 'von', 'auf', 'bei', 'für', 'nur', 'alle', 'ein', 'eine', 'deine', 'deiner', 'täglich', 'regelmäßig']);
+const words = (s) => new Set(String(s || '').toLowerCase().replace(/[^a-zäöüß0-9 ]/g, ' ').split(/\s+/).filter((w) => w.length > 2 && !STOPWORDS.has(w)));
+export function sameTask(a, b) {
+  const A = words(a); const B = words(b);
+  if (!A.size || !B.size) return String(a).trim().toLowerCase() === String(b).trim().toLowerCase();
+  let common = 0;
+  A.forEach((w) => { if (B.has(w)) common++; });
+  return common / Math.min(A.size, B.size) >= 0.6;
+}
+/** Letzter Termin einer Serie bis einschließlich "upTo" (oder null, wenn sie noch nicht begonnen hat). */
+function lastOccurrence(t, upTo = today()) {
+  if (upTo < t.date) return null;
+  const end = upTo < t.repeat.until ? upTo : t.repeat.until;
+  const k = Math.floor(daysBetween(t.date, end) / t.repeat.every);
+  return addDays(t.date, k * t.repeat.every);
+}
+
 export function buildPlan(result, visitId, oldPlan) {
-  const keep = (oldPlan?.tasks || []).filter((t) => t.source === 'frage' && isActive(t));
+  const old = oldPlan?.tasks || [];
+  const used = new Set();
   const checkDate = result.kontrolle_in_tagen > 0 ? addDays(today(), result.kontrolle_in_tagen) : null;
   const tasks = result.behandlungsplan.map((b) => {
     const start = addDays(today(), b.tag);
     // Wiederkehrende Pflege läuft standardmäßig bis zum Kontrolltermin (= "bis zur Erholung"), sonst max. 14 Tage
     const until = b.bis_tag > 0 ? addDays(today(), b.bis_tag) : (checkDate || addDays(start, 14));
-    return makeTask({ start, titel: b.titel, details: b.details, every: b.wiederholen_alle_tage, until, source: 'plan', why: b.begruendung });
+    const t = makeTask({ start, titel: b.titel, details: b.details, every: b.wiederholen_alle_tage, until, source: 'plan', why: b.begruendung });
+
+    // Läuft dieselbe Maßnahme schon? Dann Rhythmus und abgehakte Tage übernehmen, statt "ab heute" neu zu starten.
+    const prev = old.find((o) => !used.has(o.id) && !!o.repeat === !!t.repeat && sameTask(o.titel, t.titel));
+    if (prev) {
+      used.add(prev.id);
+      t.id = prev.id;
+      if (t.repeat) {
+        const last = lastOccurrence(prev);
+        // Nächster Termin frühestens "neuer Rhythmus" nach dem letzten Termin der bisherigen Serie
+        t.date = last || prev.date;
+        if (t.repeat.until < t.date) t.repeat.until = t.date;
+        t.doneDates = [...(prev.doneDates || [])];
+      } else if (prev.done) {
+        t.done = true; // bereits erledigte einmalige Aufgabe nicht erneut fordern
+        t.date = prev.date;
+      }
+    }
+    return t;
   });
+  // Aus der Sprechstunde übernommene Termine behalten (außer sie stecken jetzt schon im Plan)
+  const keep = old.filter((o) => o.source === 'frage' && isActive(o) && !used.has(o.id) && !tasks.some((t) => sameTask(t.titel, o.titel)));
   const checkup = checkDate ? { date: checkDate, foto: result.kontrolle_foto, done: false } : null;
   return { visitId, created: Date.now(), tasks: [...tasks, ...keep].sort((a, b) => a.date.localeCompare(b.date)), checkup };
 }
@@ -249,7 +289,7 @@ export function buildReminders(plants, time) {
     for (const t of p.plan.tasks) {
       if (!t.repeat) { if (!t.done && t.date >= from) (byDate[t.date] = byDate[t.date] || []).push(t.titel); continue; }
       for (let d = nextOccurrence(t, from); d && d <= t.repeat.until; d = addDays(d, t.repeat.every)) {
-        if (!isDoneOn(t, d)) (byDate[d] = byDate[d] || []).push(t.titel);
+        if (!isDoneOn(t, d)) (byDate[d] = byDate[d] || []).push(`${t.titel} (${repeatLabel(t.repeat)})`);
       }
     }
     for (const [date, titles] of Object.entries(byDate)) {
