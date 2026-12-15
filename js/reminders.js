@@ -83,16 +83,67 @@ export function buildPlan(result, visitId, oldPlan) {
   // Aus der Sprechstunde übernommene Termine behalten (außer sie stecken jetzt schon im Plan)
   const keep = old.filter((o) => o.source === 'frage' && isActive(o) && !used.has(o.id) && !tasks.some((t) => sameTask(t.titel, o.titel)));
   const checkup = checkDate ? { date: checkDate, foto: result.kontrolle_foto, done: false } : null;
-  return { visitId, created: Date.now(), tasks: [...tasks, ...keep].sort((a, b) => a.date.localeCompare(b.date)), checkup };
+  const plan = { visitId, created: Date.now(), tasks: [...tasks, ...keep], checkup };
+  repairPlan(plan);
+  return plan;
 }
 
 export function addQuestionTasks(plant, aufgaben) {
   plant.plan = plant.plan || { visitId: null, created: Date.now(), tasks: [], checkup: null };
   for (const a of aufgaben) {
-    if (plant.plan.tasks.some((t) => t.date === a.datum && t.titel === a.titel)) continue;
-    plant.plan.tasks.push(makeTask({ start: a.datum, titel: a.titel, details: a.details, every: a.wiederholen_alle_tage, until: a.bis_datum || addDays(a.datum, 90), source: 'frage', why: a.begruendung }));
+    const every = a.wiederholen_alle_tage || 0;
+    // Läuft die gleiche Maßnahme schon (z. B. aus dem Behandlungsplan)? Dann keine zweite Serie anlegen,
+    // sondern die bestehende höchstens verlängern bzw. den Rhythmus übernehmen.
+    const existing = plant.plan.tasks.find((t) => isActive(t) && !!t.repeat === every > 0 && sameTask(t.titel, a.titel)
+      && (t.repeat || t.date === a.datum));
+    if (existing) {
+      if (existing.repeat) {
+        const until = a.bis_datum || addDays(a.datum, 90);
+        if (until > existing.repeat.until) existing.repeat.until = until;
+        if (every !== existing.repeat.every) {
+          const last = lastOccurrence(existing);
+          if (last) existing.date = last; // neuer Rhythmus ab dem letzten Termin
+          existing.repeat.every = every;
+        }
+        if (a.begruendung && !existing.why) existing.why = a.begruendung;
+      }
+      continue;
+    }
+    plant.plan.tasks.push(makeTask({ start: a.datum, titel: a.titel, details: a.details, every, until: a.bis_datum || addDays(a.datum, 90), source: 'frage', why: a.begruendung }));
   }
-  plant.plan.tasks.sort((a, b) => a.date.localeCompare(b.date));
+  repairPlan(plant.plan);
+}
+
+/**
+ * Räumt einen Plan auf: Doppelte Serien derselben Maßnahme (verschiedene Starttage) werden zu einer
+ * zusammengeführt – sonst wäre eine "wöchentliche" Aufgabe an mehreren Tagen pro Woche fällig.
+ * Offene einmalige Aufgaben, die eine laufende Serie nur doppeln, entfallen. Gibt true zurück, wenn sich etwas geändert hat.
+ */
+export function repairPlan(plan) {
+  if (!plan?.tasks?.length) return false;
+  const before = JSON.stringify(plan.tasks);
+  const series = plan.tasks.filter((t) => t.repeat && isActive(t));
+  const drop = new Set();
+  for (let i = 0; i < series.length; i++) {
+    const a = series[i];
+    if (drop.has(a.id)) continue;
+    for (let j = i + 1; j < series.length; j++) {
+      const b = series[j];
+      if (drop.has(b.id) || !sameTask(a.titel, b.titel)) continue;
+      // Behalten wird die Serie aus dem Behandlungsplan, sonst die ältere
+      const [keep, gone] = (a.source === 'plan') !== (b.source === 'plan') ? (a.source === 'plan' ? [a, b] : [b, a]) : (a.date <= b.date ? [a, b] : [b, a]);
+      keep.doneDates = [...new Set([...(keep.doneDates || []), ...(gone.doneDates || [])])];
+      if (gone.repeat.until > keep.repeat.until) keep.repeat.until = gone.repeat.until;
+      if (!keep.why && gone.why) keep.why = gone.why;
+      drop.add(gone.id);
+    }
+  }
+  // Offene einmalige Aufgabe, die nur eine laufende Serie doppelt (gleicher Titel), entfernen
+  for (const t of plan.tasks) {
+    if (!t.repeat && !t.done && series.some((s) => !drop.has(s.id) && sameTask(s.titel, t.titel))) drop.add(t.id);
+  }
+  plan.tasks = plan.tasks.filter((t) => !drop.has(t.id)).sort((x, y) => x.date.localeCompare(y.date));
+  return JSON.stringify(plan.tasks) !== before;
 }
 
 /** Alles, was heute (oder überfällig) ansteht – über alle Pflanzen. */

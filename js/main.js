@@ -13,10 +13,10 @@ import { openViewer, openCompare } from './viewer.js';
 import { getSettings, diagnose, followUp, askQuestion, friendlyError, testConnection, errorLog, onAiStatus } from './ai.js';
 import {
   buildPlan, addQuestionTasks, dueItems, updateBadge, pushSettings, setupPush, sendTest, disablePush,
-  syncReminders, scheduleSync, isStandalone, pushSupported, repeatLabel, occursOn, isDoneOn, isActive, nextOccurrence,
+  syncReminders, scheduleSync, isStandalone, pushSupported, repeatLabel, occursOn, isDoneOn, isActive, nextOccurrence, repairPlan,
 } from './reminders.js';
 
-const APP_VERSION = '2.4.3';
+const APP_VERSION = '2.4.4';
 const MAX_PHOTOS = 3;
 const LOCATIONS = ['Wohnung', 'Balkon / Terrasse', 'Garten', 'Gewächshaus'];
 const STATUS_LABEL = { gesund: 'Gesund', natuerlich: 'Natürlicher Vorgang', leicht: 'Leichte Probleme', mittel: 'Braucht Hilfe', stark: 'Dringend handeln' };
@@ -1027,6 +1027,8 @@ function initServiceWorker() {
   onAiStatus((t) => (state.loading ? setLoadingText(t) : toast(t, 3000)));
   initServiceWorker();
   await db.migrate();
+  // Bestehende Pläne aufräumen (doppelte Serien derselben Maßnahme zusammenführen)
+  for (const pl of await allPlants()) { if (repairPlan(pl.plan)) await db.putPlant(pl); }
   await render();
   const plants = await allPlants();
   updateBadge(plants);
