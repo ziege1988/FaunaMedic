@@ -16,7 +16,7 @@ import {
   syncReminders, scheduleSync, isStandalone, pushSupported, repeatLabel, occursOn, isDoneOn, isActive, nextOccurrence, repairPlan,
 } from './reminders.js';
 
-const APP_VERSION = '2.4.4';
+const APP_VERSION = '2.5.0';
 const MAX_PHOTOS = 3;
 const LOCATIONS = ['Wohnung', 'Balkon / Terrasse', 'Garten', 'Gewächshaus'];
 const STATUS_LABEL = { gesund: 'Gesund', natuerlich: 'Natürlicher Vorgang', leicht: 'Leichte Probleme', mittel: 'Braucht Hilfe', stark: 'Dringend handeln' };
@@ -291,7 +291,7 @@ async function runAnalysis(plant) {
   const lines = [
     plant ? `Dies ist ein KONTROLLTERMIN für meine ${plant.name}${plant.botanisch ? ` (${plant.botanisch})` : ''}.` : 'Bitte untersuche meine Pflanze auf den Fotos.',
     (plant?.location || d.location) ? `Standort: ${plant?.location || d.location}.` : '',
-    plant?.plan ? `Behandlungsplan seit letztem Termin: ${plant.plan.tasks.filter((t) => t.source === 'plan').map((t) => `${t.titel} (${t.done ? 'erledigt' : 'nicht abgehakt'})`).join('; ') || 'keine Aufgaben'}.` : '',
+    plant?.plan ? `Laufende Aufgaben (bitte jede fortführen ODER in "aufgaben_beenden" eintragen):\n${plant.plan.tasks.filter((t) => isActive(t) || (!t.repeat && t.done)).map((t) => `- ${t.titel}${t.repeat ? ` [${repeatLabel(t.repeat)}, ${(t.doneDates || []).length}× erledigt]` : t.done ? ' [einmalig, erledigt]' : ' [einmalig, offen]'}${t.source === 'frage' ? ' (aus der Sprechstunde)' : ''}`).join('\n') || '- keine'}` : '',
     d.note.trim() ? `Meine Beobachtungen: ${d.note.trim()}` : '',
     `Heutiges Datum: ${new Date().toLocaleDateString('de-DE')} (für die Jahreszeit).`,
   ].filter(Boolean).join('\n');
@@ -331,7 +331,10 @@ function applyResultToPlant(p, visit) {
   if (r.pflanze.botanisch) p.botanisch = r.pflanze.botanisch;
   p.status = { status: r.zustand.status, titel: r.zustand.titel };
   p.cover = visit.images[0] || p.cover;
-  if (r.bild_ok) p.plan = buildPlan(r, visit.id, p.plan);
+  if (r.bild_ok) {
+    p.plan = buildPlan(r, visit.id, p.plan);
+    if (p.plan.changes && visit.kind === 'kontrolle') visit.planChanges = p.plan.changes;
+  }
 }
 
 /* ------------------------------------------------------------------ *
@@ -613,6 +616,10 @@ async function renderVisit(v, plantId, visitId) {
         ${r.behandlungsplan.slice(0, 6).map((b) => `<li><span class="dot">${ICON.check}</span><span><b>${b.wiederholen_alle_tage ? `${b.tag === 0 ? 'Ab heute' : `Ab Tag ${b.tag}`} ${repeatLabel({ every: b.wiederholen_alle_tage })}` : b.tag === 0 ? 'Heute' : b.tag === 1 ? 'Morgen' : `In ${b.tag} Tagen`}:</b> ${esc(b.titel)}${b.wiederholen_alle_tage ? ` <span class="sub">(bis ${b.bis_tag ? `Tag ${b.bis_tag}` : 'zur Kontrolle'})</span>` : ''}${b.begruendung ? `<br><span class="sub">↳ ${esc(b.begruendung)}</span>` : ''}</span></li>`).join('')}
         ${p.plan.checkup ? `<li><span class="dot urgent">!</span><span><b>Kontrolltermin ${relDay(p.plan.checkup.date)}</b>${relDay(p.plan.checkup.date) === fmtDate(p.plan.checkup.date) ? '' : ` (${fmtDate(p.plan.checkup.date)})`}: ${esc(p.plan.checkup.foto || 'neues Foto machen')}</span></li>` : ''}
       </ul>
+      ${visit.planChanges ? `<div class="plan-changes">
+        ${[['weiter', 'Läuft weiter', 'ok'], ['neu', 'Neu dazu', 'warn'], ['beendet', 'Beendet', 'bad']].map(([k, label, cls]) => (visit.planChanges[k] || []).length ? `
+          <div class="pc-row"><span class="badge ${cls}">${label}</span><span class="small">${visit.planChanges[k].map(esc).join(' · ')}</span></div>` : '').join('')}
+      </div>` : ''}
       <div style="margin-top:12px"><button class="btn secondary" id="to-plant">Zur Patientenakte</button></div></div>` : ''}
 
     ${r.giftigkeit ? `<div class="card tint"><div class="card-head">${ICON.paw}<h3>Gut zu wissen</h3></div><p class="small">${esc(r.giftigkeit)}</p></div>` : ''}

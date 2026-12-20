@@ -59,6 +59,7 @@ const DIAG_SCHEMA = `{
   "behandlungsplan": [ { "tag": 0, "titel": "", "details": "", "wiederholen_alle_tage": 0, "bis_tag": 0, "begruendung": "" } ],
   "kontrolle_in_tagen": 7,
   "kontrolle_foto": "",
+  "aufgaben_beenden": [ "" ],
   "rueckfragen": [ "" ],
   "fotowuensche": [ "" ],
   "giftigkeit": "",
@@ -92,6 +93,12 @@ Bei gesunden/natürlichen Pflanzen nur 0–2 sanfte Pflegeaufgaben.
 "kontrolle_in_tagen": wann ein neues Kontrollfoto sinnvoll ist (stark: 2–4, mittel: 5–7, leicht: 7–14, gesund/natürlich: 21–30).
 "kontrolle_foto": was genau dann fotografiert werden soll.
 "verlauf": nur bei Kontrollterminen ausfüllen (sonst trend "erstbefund", text leer).
+BISHERIGE AUFGABEN (nur bei Kontrollterminen bzw. wenn eine Liste "Laufende Aufgaben" mitgeschickt wird):
+Entscheide für JEDE laufende Aufgabe – auch die aus der Sprechstunde –, ob sie zum neuen Befund noch passt.
+Soll sie weiterlaufen: nimm sie mit EXAKT GLEICHEM Titel in "behandlungsplan" auf (Häufigkeit ggf. anpassen).
+Passt sie nicht mehr oder widerspricht sie dem neuen Befund (z. B. Düngen bei Wurzelschaden, Besprühen bei Pilzbefall,
+Pflanze hat sich erholt): trage ihren Titel in "aufgaben_beenden" ein. Langfristige Saisontermine aus der Sprechstunde
+(z. B. "Im März zurückschneiden") nur beenden, wenn sie nicht mehr sinnvoll sind.
 "giftigkeit": kurz, ob giftig für Katzen/Hunde/Kinder (leer wenn unbekannt).
 "antwort": nur füllen, wenn der Nutzer nachgefragt/nachgereicht hat – erkläre offen, ob und warum du deine Einschätzung änderst.
 Keine Pflanze erkennbar oder Foto unbrauchbar: "bild_ok": false und in "bild_hinweis" sagen, welches Foto du brauchst.`;
@@ -126,6 +133,8 @@ Prüfe insbesondere:
    Jahreszeit, Standort und Schwere fachlich richtig – oder zu oft (Überpflege, Pilzgefahr, Staunässe) bzw. zu selten?
    Ist die Maßnahme für diese Art überhaupt geeignet (z. B. kein Besprühen bei Sukkulenten/behaarten Blättern)?
    Ist die Dauer ("bis_tag") sinnvoll? Korrigiere Häufigkeit, Dauer und "begruendung", und nenne Änderungen in "pruefung.hinweise".
+7. Bei Kontrollterminen: Ist jede bisherige Aufgabe entweder sinnvoll fortgeführt (gleicher Titel im Behandlungsplan)
+   oder – wenn sie nicht mehr passt – in "aufgaben_beenden" eingetragen? Läuft nichts weiter, was dem neuen Befund widerspricht?
 Korrigiere alles, was nicht stimmt, und senke die Sicherheit, wenn Zweifel bleiben.
 
 ${NATURAL}
@@ -409,6 +418,7 @@ export function normalizeDiagnosis(r = {}) {
     behandlungsplan: arr(r.behandlungsplan).filter((b) => b && b.titel).map((b) => ({ tag: clamp(b.tag, 0, 60), titel: str(b.titel), details: str(b.details), wiederholen_alle_tage: clamp(b.wiederholen_alle_tage, 0, 30), bis_tag: clamp(b.bis_tag, 0, 60), begruendung: str(b.begruendung) })).slice(0, 10),
     kontrolle_in_tagen: clamp(r.kontrolle_in_tagen ?? 7, 0, 90),
     kontrolle_foto: str(r.kontrolle_foto),
+    aufgaben_beenden: arr(r.aufgaben_beenden).map(str).filter(Boolean).slice(0, 12),
     rueckfragen: arr(r.rueckfragen).map(str).filter(Boolean),
     fotowuensche: arr(r.fotowuensche).map(str).filter(Boolean),
     giftigkeit: str(r.giftigkeit),

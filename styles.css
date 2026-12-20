@@ -384,3 +384,7 @@ body.no-scroll { overflow: hidden; }
 .pushlog-list { list-style: none; margin: 0; padding: 0; }
 .pushlog-list li { padding: 6px 0; border-top: 1px solid var(--grey-100); }
 .pushlog-list li:first-child { border-top: 0; }
+
+.plan-changes { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--mint-200); display: flex; flex-direction: column; gap: 6px; }
+.pc-row { display: flex; gap: 8px; align-items: baseline; }
+.pc-row .badge { flex-shrink: 0; }

@@ -80,11 +80,25 @@ export function buildPlan(result, visitId, oldPlan) {
     }
     return t;
   });
-  // Aus der Sprechstunde übernommene Termine behalten (außer sie stecken jetzt schon im Plan)
-  const keep = old.filter((o) => o.source === 'frage' && isActive(o) && !used.has(o.id) && !tasks.some((t) => sameTask(t.titel, o.titel)));
+  // Aus der Sprechstunde übernommene Termine behalten – außer sie stecken schon im Plan
+  // oder der neue Befund beendet sie ausdrücklich ("aufgaben_beenden")
+  const ended = result.aufgaben_beenden || [];
+  const keep = old.filter((o) => o.source === 'frage' && isActive(o) && !used.has(o.id)
+    && !tasks.some((t) => sameTask(t.titel, o.titel)) && !ended.some((e) => sameTask(e, o.titel)));
   const checkup = checkDate ? { date: checkDate, foto: result.kontrolle_foto, done: false } : null;
   const plan = { visitId, created: Date.now(), tasks: [...tasks, ...keep], checkup };
   repairPlan(plan);
+
+  // Was hat sich gegenüber dem bisherigen Plan geändert? (für die Anzeige nach einer Kontrolle)
+  if (oldPlan) {
+    const ids = new Set(plan.tasks.map((t) => t.id));
+    const label = (t) => (t.repeat ? `${t.titel} (${repeatLabel(t.repeat)})` : t.titel);
+    plan.changes = {
+      weiter: plan.tasks.filter((t) => used.has(t.id) || keep.includes(t)).filter((t) => isActive(t)).map(label),
+      neu: plan.tasks.filter((t) => !used.has(t.id) && !keep.includes(t)).map(label),
+      beendet: old.filter((o) => isActive(o) && !ids.has(o.id)).map(label),
+    };
+  }
   return plan;
 }
 
